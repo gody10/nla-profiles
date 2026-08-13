@@ -30,11 +30,15 @@ body{
 .charts-stage{display:grid;gap:16px;margin:18px 0 8px}
 .charts-stage.team-mode,.charts-stage.leaderboard-mode,.charts-stage.compare-mode{grid-template-columns:1fr;justify-items:center}
 .charts-stage.team-mode #mainCard{
+  justify-self:center;
+  width:min(900px,100%);
+  max-width:900px;
   display:flex;
   flex-direction:column;
   align-items:center;
 }
-.charts-stage.team-mode #mainCard .chart-card-head{width:100%}
+.charts-stage.team-mode #mainCard .chart-card-head,
+.charts-stage.team-mode #mainCard canvas{width:100%;max-width:900px}
 .charts-stage.individual-mode{grid-template-columns:1fr 1fr}
 .charts-stage.individual-mode #metricPanel{
   grid-column:1 / -1;
@@ -258,7 +262,7 @@ button.small{padding:6px 12px;font-size:12px}
 <script>
 const ATHLETES_KEY = "nla_athletes_v3";
 const GOOGLE_SHEET_ID = "1lisqG5F3Prrl7I3LESDnR-BIDbINBu9d-ZUoQTUzC2k";
-const GOOGLE_API_KEY = ""; // optional: paste a referrer-restricted key so every visitor auto-loads
+const GOOGLE_API_KEY = "AIzaSyDEQ1HKYk6Y8vYoSXjcQQOx9LOVn5ktW9s";
 const GOOGLE_API_KEY_STORE = "nla_google_api_key_v1";
 const SKIP_SHEETS = new Set(["data","1st","Team Quadrant"]);
 const AXIS_DEFAULTS = {
@@ -762,20 +766,17 @@ function drawRadarOn(g, W, H, metrics, seriesList, title){
       if(!isNum(v)) return null;
       return radarPoint(cx,cy,maxR,i,n,v);
     });
-    const complete=pts.every(Boolean);
-    g.beginPath();
-    let started=false;
-    pts.forEach(p=>{
-      if(!p){ started=false; return; }
-      if(!started){ g.moveTo(p[0],p[1]); started=true; }
-      else g.lineTo(p[0],p[1]);
-    });
-    if(complete) g.closePath();
-    if(s.fill && complete){ g.fillStyle=s.fill; g.fill(); }
-    g.strokeStyle=s.color; g.lineWidth=s.width||2.4;
-    g.setLineDash(s.dash||[]);
-    g.stroke();
-    g.setLineDash([]);
+    const defined=pts.filter(Boolean);
+    if(defined.length>=2){
+      g.beginPath();
+      defined.forEach((p,i)=>{ if(i===0) g.moveTo(p[0],p[1]); else g.lineTo(p[0],p[1]); });
+      if(defined.length>=3) g.closePath();
+      if(s.fill && defined.length>=3){ g.fillStyle=s.fill; g.fill(); }
+      g.strokeStyle=s.color; g.lineWidth=s.width||2.4;
+      g.setLineDash(s.dash||[]);
+      g.stroke();
+      g.setLineDash([]);
+    }
     pts.forEach(p=>{
       if(!p) return;
       g.beginPath(); g.arc(p[0],p[1],4,0,Math.PI*2);
