@@ -29,6 +29,12 @@ body{
 .brand p{margin:0;color:var(--muted);font-size:14px}
 .charts-stage{display:grid;gap:16px;margin:18px 0 8px}
 .charts-stage.team-mode,.charts-stage.leaderboard-mode,.charts-stage.compare-mode{grid-template-columns:1fr;justify-items:center}
+.charts-stage.team-mode #mainCard{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+}
+.charts-stage.team-mode #mainCard .chart-card-head{width:100%}
 .charts-stage.individual-mode{grid-template-columns:1fr 1fr}
 .charts-stage.individual-mode #metricPanel{
   grid-column:1 / -1;
@@ -180,9 +186,16 @@ button.small{padding:6px 12px;font-size:12px}
   <div class="panel">
     <div class="row">
       <span class="step">01</span>
-      <label for="xlsx">Load Excel</label>
-      <input id="xlsx" type="file" accept=".xlsx,.xls">
-      <button type="button" class="secondary" onclick="document.getElementById('xlsx').click()">Choose file</button>
+      <span>Data</span>
+      <button type="button" id="reloadSheetsBtn" onclick="loadFromGoogleSheets()">Reload from Google</button>
+      <button type="button" class="secondary" onclick="document.getElementById('xlsx').click()">Load local file…</button>
+      <input id="xlsx" type="file" accept=".xlsx,.xls" hidden>
+      <a class="secondary" href="https://docs.google.com/spreadsheets/d/1lisqG5F3Prrl7I3LESDnR-BIDbINBu9d-ZUoQTUzC2k/edit?usp=sharing" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;padding:8px 14px;border-radius:8px;text-decoration:none;border:1px solid var(--line);color:var(--ink);font-weight:600;font-size:13px">Open sheet</a>
+    </div>
+    <div class="row" id="apiKeyRow">
+      <label for="googleApiKey">Google API key</label>
+      <input id="googleApiKey" type="password" autocomplete="off" placeholder="Paste Sheets API key" style="min-width:280px;width:min(420px,70vw)">
+      <button type="button" class="secondary small" onclick="saveGoogleApiKey()">Save key</button>
     </div>
   </div>
 
@@ -244,6 +257,9 @@ button.small{padding:6px 12px;font-size:12px}
 
 <script>
 const ATHLETES_KEY = "nla_athletes_v3";
+const GOOGLE_SHEET_ID = "1lisqG5F3Prrl7I3LESDnR-BIDbINBu9d-ZUoQTUzC2k";
+const GOOGLE_API_KEY = ""; // optional: paste a referrer-restricted key so every visitor auto-loads
+const GOOGLE_API_KEY_STORE = "nla_google_api_key_v1";
 const SKIP_SHEETS = new Set(["data","1st","Team Quadrant"]);
 const AXIS_DEFAULTS = {
   men:   { xMin:2.0, xMax:4.0, yMin:20, yMax:100 },
@@ -1397,6 +1413,95 @@ function parseAthleteFull(name,m){
     sessions, latestMetrics, gender
   };
 }
+function applyAthletes(by, source){
+  athletesByName=by;
+  saveAthletes();
+  populateAthleteSelect();
+  populateCompareAthletes();
+  const men=athletesForGender("men").length, women=athletesForGender("women").length;
+  setStatus(`Loaded ${Object.keys(athletesByName).length} athletes from ${source} · Men ${men} · Women ${women}`);
+  generateChart();
+}
+function quoteSheetRange(name){
+  return `'${String(name).replace(/'/g,"''")}'`;
+}
+function valuesToMatrix(values){
+  const rows=values||[];
+  const maxC=Math.max(30, rows.reduce((m,r)=>Math.max(m,(r||[]).length),0));
+  return rows.map(r=>{
+    const out=new Array(maxC).fill(null);
+    (r||[]).forEach((v,i)=>{ if(v!=="" && v!=null) out[i]=v; });
+    return out;
+  });
+}
+function getGoogleApiKey(){
+  const typed=(document.getElementById("googleApiKey")||{}).value;
+  if(typed && String(typed).trim()) return String(typed).trim();
+  try{
+    const stored=localStorage.getItem(GOOGLE_API_KEY_STORE);
+    if(stored && stored.trim()) return stored.trim();
+  }catch(e){}
+  return (GOOGLE_API_KEY||"").trim();
+}
+function saveGoogleApiKey(){
+  const el=document.getElementById("googleApiKey");
+  const key=el && el.value ? el.value.trim() : "";
+  try{
+    if(key) localStorage.setItem(GOOGLE_API_KEY_STORE, key);
+    else localStorage.removeItem(GOOGLE_API_KEY_STORE);
+  }catch(e){ console.warn(e); }
+  setStatus(key ? "API key saved in this browser. Click Reload from Google." : "API key cleared.");
+}
+function fillGoogleApiKeyInput(){
+  const el=document.getElementById("googleApiKey");
+  if(!el || el.value) return;
+  try{
+    const stored=localStorage.getItem(GOOGLE_API_KEY_STORE);
+    if(stored) el.value=stored;
+    else if(GOOGLE_API_KEY) el.value=GOOGLE_API_KEY;
+  }catch(e){}
+}
+async function sheetsApiGet(pathAndQuery){
+  const key=getGoogleApiKey();
+  if(!key) throw new Error("Add a Google Sheets API key first.");
+  const joiner=pathAndQuery.includes("?")?"&":"?";
+  const url=`https://sheets.googleapis.com/v4/spreadsheets/${GOOGLE_SHEET_ID}${pathAndQuery}${joiner}key=${encodeURIComponent(key)}`;
+  const res=await fetch(url);
+  const data=await res.json().catch(()=>({}));
+  if(!res.ok){
+    const msg=data.error && data.error.message ? data.error.message : `HTTP ${res.status}`;
+    throw new Error(msg);
+  }
+  return data;
+}
+async function loadFromGoogleSheets(){
+  const btn=document.getElementById("reloadSheetsBtn");
+  if(btn) btn.disabled=true;
+  setStatus("Fetching Google Sheet…");
+  try{
+    const meta=await sheetsApiGet("?fields=sheets.properties.title");
+    const names=(meta.sheets||[]).map(s=>s.properties && s.properties.title).filter(n=>n && !SKIP_SHEETS.has(n));
+    if(!names.length) throw new Error("No athlete tabs found in the sheet.");
+    const by={};
+    const chunk=8;
+    for(let i=0;i<names.length;i+=chunk){
+      const part=names.slice(i,i+chunk);
+      const q=part.map(n=>`ranges=${encodeURIComponent(quoteSheetRange(n))}`).join("&");
+      const got=await sheetsApiGet(`/values:batchGet?${q}&majorDimension=ROWS&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER`);
+      (got.valueRanges||[]).forEach((vr, idx)=>{
+        const name=part[idx];
+        if(!name) return;
+        const ath=parseAthleteFull(name, valuesToMatrix(vr.values));
+        by[ath.name]=ath;
+      });
+    }
+    applyAthletes(by, "Google Sheets");
+  }catch(err){
+    console.error(err);
+    setStatus("Could not load Google Sheet: "+(err && err.message ? err.message : err)+". You can still use Load local file.");
+  }
+  if(btn) btn.disabled=false;
+}
 function parseWorkbook(wb){
   const by={};
   for(const name of wb.SheetNames){
@@ -1417,12 +1522,7 @@ function loadExcelFile(file){
     try{
       const data=new Uint8Array(e.target.result);
       const wb=XLSX.read(data,{type:"array",cellDates:true});
-      athletesByName=parseWorkbook(wb);
-      saveAthletes();
-      populateAthleteSelect();
-      const men=athletesForGender("men").length, women=athletesForGender("women").length;
-      setStatus(`Loaded ${Object.keys(athletesByName).length} athletes · Men ${men} · Women ${women}`);
-      generateChart();
+      applyAthletes(parseWorkbook(wb), file.name);
     }catch(err){ console.error(err); setStatus("Could not parse Excel: "+err.message); }
   };
   r.onerror=()=>setStatus("Failed to read file.");
@@ -1450,8 +1550,10 @@ function init(){
   applyGenderAxisDefaults(true);
   applyLayoutSizes("team");
   populateMetricPicker();
+  fillGoogleApiKeyInput();
   syncModeUI();
-  setStatus("Load Evaluation Protocol.xlsx, then choose Team / Individual / Compare / Leaderboard.");
+  if(getGoogleApiKey()) loadFromGoogleSheets();
+  else setStatus("Paste a Google Sheets API key and Reload, or load a local Excel file.");
 }
 window.addEventListener("load", init);
 </script>
