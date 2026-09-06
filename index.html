@@ -273,11 +273,11 @@ const SKIP_METRIC_LABELS = new Set([
   "date","bodyweight","bodyweigth","bw","dsi","profile","eur","training focus","results","result","..."
 ]);
 const SERIES_COLORS = {
-  "CMJ Height":"#2ec4b6","SJ":"#60a5fa","IMTP":"#e63946","Back Squat":"#c084fc",
+  "CMJ Height":"#2ec4b6","SJ":"#60a5fa","Drop Jump":"#f59e0b","IMTP":"#e63946","Back Squat":"#c084fc",
   "Bench Press":"#fb7185","Trap Bar / DL":"#34d399"
 };
-const CORE_METRICS = ["CMJ Height","SJ","IMTP","Back Squat","Bench Press","Trap Bar / DL"];
-const METRICS_KEY = "nla_selected_metrics_v1";
+const CORE_METRICS = ["CMJ Height","SJ","Drop Jump","IMTP","Back Squat","Bench Press","Trap Bar / DL"];
+const METRICS_KEY = "nla_selected_metrics_v2";
 const MIN_SPIDER_METRICS = 3;
 const SPIDER_CAP = 1.8;
 const COMPARE_COLORS = ["#2ec4b6","#e63946","#60a5fa","#c084fc"];
@@ -440,6 +440,19 @@ function reviveSessionDates(ath){
       const d=new Date(s.date); if(!isNaN(d)) s.date=d;
     }
   });
+  return canonicalizeDropJump(ath);
+}
+function canonicalizeDropJump(ath){
+  const remap=obj=>{
+    if(!obj) return;
+    Object.keys(obj).forEach(k=>{
+      if(k==="Drop Jump" || !isDropJumpLabel(k)) return;
+      if(!isNum(obj["Drop Jump"]) && isNum(obj[k])) obj["Drop Jump"]=obj[k];
+      delete obj[k];
+    });
+  };
+  remap(ath.latestMetrics);
+  (ath.sessions||[]).forEach(s=>remap(s.values));
   return ath;
 }
 function loadAthletes(){
@@ -1339,6 +1352,11 @@ function lastNumericInRow(m,row,c0,c1){
   return null;
 }
 function cellNum(m,row,col){ if(row==null) return null; const v=m[row]&&m[row][col]; return isNum(v)?v:null; }
+function isDropJumpLabel(label){
+  const k=String(label||"").toLowerCase().replace(/\s+/g,"");
+  if(!k || k.includes("broad")) return false;
+  return k.includes("dropjump") || k==="dj" || (k.includes("rsi") && k.includes("dj"));
+}
 function resolveMetricRows(labels){
   let bwRow=null;
   for(const [k,rows] of Object.entries(labels)){
@@ -1350,14 +1368,15 @@ function resolveMetricRows(labels){
   const cmjForceRow=cmjRows.length>=2?cmjRows[0]:null;
   const cmjHeightRow=cmjRows.length>=2?cmjRows[1]:(cmjRows[0]??null);
   const sjRow=(labels["SJ"]||[])[0];
-  let bsRow=null,bpRow=null,dlRow=null;
+  let bsRow=null,bpRow=null,dlRow=null,djRow=null;
   for(const [k,rows] of Object.entries(labels)){
     const kk=k.toLowerCase();
     if(kk.includes("back squat")) bsRow=rows[0];
     if(kk.includes("bench press")) bpRow=rows[0];
     if(kk.includes("trap bar")||kk.includes("deadlift")) dlRow=rows[0];
+    if(isDropJumpLabel(k)) djRow=rows[0];
   }
-  return {bwRow,imtpRow,cmjForceRow,cmjHeightRow,sjRow,bsRow,bpRow,dlRow};
+  return {bwRow,imtpRow,cmjForceRow,cmjHeightRow,sjRow,bsRow,bpRow,dlRow,djRow};
 }
 function shouldSkipMetric(label){
   const l=label.toLowerCase().trim();
@@ -1377,6 +1396,7 @@ function parseAthleteFull(name,m){
     const values={
       "CMJ Height":cellNum(m,rows.cmjHeightRow,c),
       "SJ":cellNum(m,rows.sjRow,c),
+      "Drop Jump":cellNum(m,rows.djRow,c),
       "IMTP":cellNum(m,rows.imtpRow,c),
       "Back Squat":cellNum(m,rows.bsRow,c),
       "Bench Press":cellNum(m,rows.bpRow,c),
@@ -1402,6 +1422,7 @@ function parseAthleteFull(name,m){
     if(label.toLowerCase().includes("trap bar")||label.toLowerCase().includes("deadlift")) metricName="Trap Bar / DL";
     if(label.toLowerCase().includes("back squat")) metricName="Back Squat";
     if(label.toLowerCase().includes("bench press")) metricName="Bench Press";
+    if(isDropJumpLabel(label)) metricName="Drop Jump";
     const val=lastNumericInRow(m,rs[0],c0,c1);
     if(isNum(val)) latestMetrics[metricName]=val;
   }
