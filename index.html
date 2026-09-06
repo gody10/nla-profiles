@@ -196,11 +196,6 @@ button.small{padding:6px 12px;font-size:12px}
       <input id="xlsx" type="file" accept=".xlsx,.xls" hidden>
       <a class="secondary" href="https://docs.google.com/spreadsheets/d/1lisqG5F3Prrl7I3LESDnR-BIDbINBu9d-ZUoQTUzC2k/edit?usp=sharing" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;padding:8px 14px;border-radius:8px;text-decoration:none;border:1px solid var(--line);color:var(--ink);font-weight:600;font-size:13px">Open sheet</a>
     </div>
-    <div class="row" id="apiKeyRow">
-      <label for="googleApiKey">Google API key</label>
-      <input id="googleApiKey" type="password" autocomplete="off" placeholder="Paste Sheets API key" style="min-width:280px;width:min(420px,70vw)">
-      <button type="button" class="secondary small" onclick="saveGoogleApiKey()">Save key</button>
-    </div>
   </div>
 
   <div class="panel">
@@ -1457,31 +1452,11 @@ function valuesToMatrix(values){
   });
 }
 function getGoogleApiKey(){
-  const typed=(document.getElementById("googleApiKey")||{}).value;
-  if(typed && String(typed).trim()) return String(typed).trim();
   try{
     const stored=localStorage.getItem(GOOGLE_API_KEY_STORE);
     if(stored && stored.trim()) return stored.trim();
   }catch(e){}
   return (GOOGLE_API_KEY||"").trim();
-}
-function saveGoogleApiKey(){
-  const el=document.getElementById("googleApiKey");
-  const key=el && el.value ? el.value.trim() : "";
-  try{
-    if(key) localStorage.setItem(GOOGLE_API_KEY_STORE, key);
-    else localStorage.removeItem(GOOGLE_API_KEY_STORE);
-  }catch(e){ console.warn(e); }
-  setStatus(key ? "API key saved in this browser. Click Reload from Google." : "API key cleared.");
-}
-function fillGoogleApiKeyInput(){
-  const el=document.getElementById("googleApiKey");
-  if(!el || el.value) return;
-  try{
-    const stored=localStorage.getItem(GOOGLE_API_KEY_STORE);
-    if(stored) el.value=stored;
-    else if(GOOGLE_API_KEY) el.value=GOOGLE_API_KEY;
-  }catch(e){}
 }
 async function sheetsApiGet(pathAndQuery){
   const key=getGoogleApiKey();
@@ -1572,10 +1547,9 @@ function init(){
   applyGenderAxisDefaults(true);
   applyLayoutSizes("team");
   populateMetricPicker();
-  fillGoogleApiKeyInput();
   syncModeUI();
   if(getGoogleApiKey()) loadFromGoogleSheets();
-  else setStatus("Paste a Google Sheets API key and Reload, or load a local Excel file.");
+  else setStatus("Could not load Google Sheet. Use Load local file.");
 }
 window.addEventListener("load", init);
 </script>
